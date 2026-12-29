@@ -89,10 +89,10 @@ const APP=matchMedia('(display-mode:standalone)').matches||navigator.standalone=
 let T=null,W=[],R={},hid='',no=0,id='',S=null,name='';
 /* 공유 전 시험 기록 비우기(12-23): 기기마다 한 번 */
 try{if(LS.get('v20-ver')!==2){Object.keys(localStorage).filter(k=>/^v20-/.test(k)&&k!=='v20-pin').forEach(k=>localStorage.removeItem(k));LS.set('v20-ver',2)}}catch(e){}
-const save=()=>LS.set('v20-'+id,S);
+const save=()=>{S.m=Date.now();LS.set('v20-'+id,S)};
 /* 하던 곳: 문제 종류와 단어 번호만 저장 */
 const keepR=()=>LS.set('v20-r-'+id,R);
-const put=at=>{if(!rk)return;R[rk]={i:at,f:first,z:quiz,m:miss.map(o=>W.indexOf(o)),q:q.map(c=>c.t==='choose'?['choose',W.indexOf(c.v[0])/5]:[c.f,W.indexOf(c.o),c.re||0])};keepR()};
+const put=at=>{if(!rk)return;R[rk]={t:Date.now(),i:at,f:first,z:quiz,m:miss.map(o=>W.indexOf(o)),q:q.map(c=>c.t==='choose'?['choose',W.indexOf(c.v[0])/5]:[c.f,W.indexOf(c.o),c.re||0])};keepR()};
 const back=v=>v.q.map(([f,n,re])=>f==='choose'?{t:'choose',v:W.slice(n*5,n*5+5)}:{...Q[f](W[n]),...(re?{re}:{})});
 const find=n=>{n=n.normalize('NFC').replace(/[^가-힣]/g,'');for(const x of [n,n.replace(/이$/,'')])for(const y of [x,x.slice(1)])if(y.length===2&&DATA[HS(y)])return[HS(y),y];return null};
 
@@ -103,13 +103,13 @@ function pickS(){show('<div class="top"><b>선생님</b><button class="plain" id
  if(!APP)$('#ins').onclick=install;if(SHEET)$('#stt').onclick=status;$('#out').onclick=()=>{T=null;LS.set('v20-last',null);login()};app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>enter(T[b.dataset.t]))}
 
 /* 선생님께 보내기: 실패하면 기기에 두었다가 다시 보냄 */
-const post=async o=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),25000);try{return await(await fetch(SHEET,{method:'POST',body:JSON.stringify(o),signal:c.signal})).json()}finally{clearTimeout(t)}};
+const post=async o=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),25000);try{return await(await fetch(SHEET,{method:'POST',keepalive:JSON.stringify(o).length<20000,body:JSON.stringify(o),signal:c.signal})).json()}finally{clearTimeout(t)}};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const out=()=>LS.get('v20-out')||[];
 let busy=null;
 const flush=()=>busy||(busy=(async()=>{await 0;try{let o;while(SHEET&&(o=out()[0])){const r=await post(o);if(!r.ok&&r.err!=='who'&&r.err!=='bad')break;LS.set('v20-out',out().filter(x=>x.uid!==o.uid));if(o.a==='q')LS.set('v20-q-'+o.id,(LS.get('v20-q-'+o.id)||[]).map(x=>x.uid===o.uid?{...x,ok:1}:x))}}catch(e){}busy=null})());
 const send=o=>{if(!SHEET||T)return Promise.resolve();LS.set('v20-out',[...out(),{uid:uid(),id:hid,t:Date.now(),...o}].slice(-60));return flush()};
-const sync=log=>{if(!SHEET||T||!S)return;const n=JSON.stringify(S);if(!log&&(n===LS.get('v20-sent-'+id)||!(Object.keys(S.done).length||S.ex.length||Object.keys(S.own).length||Object.keys(S.hard).length)))return;LS.set('v20-sent-'+id,n);send({a:'s',n:no+1,s:S,log:log&&{...log,title:no+1+'회 '+log.title}})};
+const sync=log=>{if(!SHEET||T||!S||!hid)return;const P={...S,r:R,g:LS.get('v20-g-'+id)||{},rd:LS.get('v20-rd-'+id)||{}},n=JSON.stringify(P);if(!log&&(n===LS.get('v20-sent-'+id)||!(Object.keys(S.done).length||S.ex.length||Object.keys(S.own).length||Object.keys(S.hard).length||Object.keys(R).length)))return;LS.set('v20-sent-'+id,n);send({a:'s',n:no+1,s:P,log:log&&{...log,title:no+1+'회 '+log.title}})};
 addEventListener('online',flush);
 
 /* 질문하기 */
@@ -192,16 +192,25 @@ function demo(){const f=$('.face .say');let j=0,n=0;const go=k=>{j=k;f.innerHTML
  const stop=()=>clearInterval(t),t=matchMedia('(prefers-reduced-motion:reduce)').matches?0:setInterval(()=>{if(!f.isConnected||++n>11)return stop();go((j+1)%4)},2200);
  app.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{stop();go(+b.dataset.d)});$('#nm').addEventListener('focus',stop);go(0)}
 const sid=n=>(T?'t-':'')+hid+'-r'+(n+1); // r: 새 목록(12-23)부터의 기록
-function enter([h,n]){hid=h;name=n;board()}
+function enter([h,n]){hid=h;name=n;S=null;R={};id='';pulled=0;board();pull()}
+/* 다른 기기의 기록 가져와 합치기 */
+let pulled=0,pulling=false;
+async function pull(){if(!SHEET||T||!hid||pulling||Date.now()-pulled<20000)return;const h=hid,nm=name;pulling=true;const say1=t=>{const e=$('#pl');if(e)e.textContent=t};say1('다른 기기에서 하던 기록을 확인하고 있어요.');let r;
+ try{await flush();r=await post({a:'load',id:h,k:nm})}catch(e){}
+ pulling=false;if(T||hid!==h){pull();return}
+ if(!r?.ok||!Array.isArray(r.rs)){say1('');return}
+ pulled=Date.now();const snap=()=>JSON.stringify(DATA[h].map((_,n)=>['','r-','g-'].map(p=>LS.get('v20-'+p+h+'-r'+(n+1))))),a=snap();for(const x of r.rs)if(DATA[h][x.n-1]&&x.s)mergeOne(h,x.n-1,{s:x.s,r:x.s.r,g:x.s.g,rd:x.s.rd});
+ if(S){S=Object.assign({done:{},own:{},hard:{},ex:[]},LS.get('v20-'+id));R=LS.get('v20-r-'+id)||{}}
+ say1('');if(a!==snap()&&!$('dialog')){if($('.now'))board();else if($('#ex'))home()}}
 function openSet(n){no=n;id=sid(n);W=DATA[hid][n].map(r=>Object.fromEntries(r.map((x,j)=>[K[j],x])));S=Object.assign({done:{},own:{},hard:{},ex:[]},LS.get('v20-'+id));R=LS.get('v20-r-'+id)||{};home()}
 
 /* 숙제판: 회차 칸 */
 const PASS=18,pt=x=>x*5;
-function board(){const A=DATA[hid],z1=A.length-1,st=n=>{const s=LS.get('v20-'+sid(n))||{},d=s.done||{};return{d,k:Object.keys(d).length,r:LS.get('v20-r-'+sid(n))||{},b:s.ex?.length?Math.max(...s.ex.map(x=>x[1])):null}},ok=n=>st(n).k===16&&st(n).b>=PASS,lock=n=>!T&&A.slice(0,n).some((_,m)=>!ok(m)),f=A.findIndex((_,n)=>!ok(n)),c=f<0?z1:f,x=st(c); // 아직 안 끝낸 첫 회차가 맨 위
+function board(){sync();const A=DATA[hid],z1=A.length-1,st=n=>{const s=LS.get('v20-'+sid(n))||{},d=s.done||{};return{d,k:Object.keys(d).length,r:LS.get('v20-r-'+sid(n))||{},b:s.ex?.length?Math.max(...s.ex.map(x=>x[1])):null}},ok=n=>st(n).k===16&&st(n).b>=PASS,lock=n=>!T&&A.slice(0,n).some((_,m)=>!ok(m)),f=A.findIndex((_,n)=>!ok(n)),c=f<0?z1:f,x=st(c); // 아직 안 끝낸 첫 회차가 맨 위
  const word=k=>ok(c)?'통과':k===16?'시험만 남음':k||Object.keys(x.r).length?'학습 중':'새 숙제';
  const cell=n=>{if(n>z1)return `<div class="hw no"><b>${n+1}회</b><span>${n===z1+1&&c===z1?'다음 숙제':''}</span></div>`;if(lock(n))return `<div class="hw no"><b>${n+1}회</b><span>${n===c+1?`${n}회를 통과하면 열려요`:'잠겨 있어요'}</span></div>`;const y=st(n);return `<button class="hw" data-n="${n}"><b>${n+1}회</b><span>${ok(n)?`통과, ${pt(y.b)}점`:y.k===16?'시험만 남음':y.k?y.k+' / 16단계':'0 / 16단계'}</span></button>`};
  const rest=[...A.keys()].filter(n=>n!==c);
- show(`<div class="top"><b>${esc(name)}</b><button class="plain" id="out">${T?'학생 바꾸기':'이름 바꾸기'}</button></div><h1>내 숙제</h1>
+ show(`<div class="top"><b>${esc(name)}</b><button class="plain" id="out">${T?'학생 바꾸기':'이름 바꾸기'}</button></div><h1>내 숙제</h1><p class="s" id="pl" role="status" style="margin:0">${pulling?'다른 기기에서 하던 기록을 확인하고 있어요.':''}</p>
  <button class="now" data-n="${c}"><span class="top"><span class="big">${c+1}회</span><span class="tag">${word(x.k)}</span></span><span class="ln">단어 20개, 16단계 중 ${x.k}단계 완료${x.b!==null?`<br>마무리 시험 최고 ${pt(x.b)}점`:''}</span>
  <span class="mx"><i></i>${STEP.map(t=>`<i>${t}</i>`).join('')}${[0,1,2,3].map(k=>`<i>${k*5+1}~${k*5+5}</i>`+STEP.map((t,j)=>{const z=k+'-'+j;return `<em class="${x.d[z]?'on':x.r[z]?'half':''}"></em>`}).join('')).join('')}</span>
  <span class="go fake">${ok(c)?'다시 보기':x.k===16?'시험 보러 가기':x.k||Object.keys(x.r).length?'이어서 하기':'시작하기'}</span></button>
@@ -305,7 +314,7 @@ function own(head,o){show(head+`<form class="card" id="f"><div class="w">${o.w}<
  $('#f').onsubmit=e=>{e.preventDefault();const v=$('#in').value.trim(),n=norm(v),p=[];
   if(!n.split(' ').some(x=>forms(o).includes(x)))p.push(`${o.w}를 넣어 쓰세요. (형태를 바꿔도 돼요)`);if(n.split(' ').length<5)p.push('조금 더 길게, 다섯 단어 이상으로 쓰세요.');if(!/^["']?[A-Z]/.test(v))p.push('첫 글자는 대문자로 쓰세요.');if(!/[.!?]["']?$/.test(v))p.push('문장 끝에 마침표를 찍으세요.');if([o.e1,o.e2,...o.we.split('~')].some(x=>norm(x)===n))p.push('예문과 다른, 내 문장을 쓰세요.');
   if(p.length){$('#er').innerHTML=`<div class="fb">${p.map(x=>`<p>${x}</p>`).join('')}</div>`;return}S.own[o.w]=v;save();i++;step()}}
-function fin(){const rk0=rk,lg=end(first);if(rk){delete R[rk];keepR()}sync({title:lg,r:first,q:quiz});const m=[...new Set(miss)];show(`<div class="top">${MAIN}<b>${esc(name)}</b></div><h1>${isEx?'시험 끝':title+' 연습 끝'}</h1><div class="card">${quiz?`<p class="w">${isEx?pt(first)+'점':first+' / '+quiz}</p>${isEx?`<p>${quiz}문제 중 ${first}개 맞았어요.</p><p><b>${first===quiz?'100점! 이 화면을 민지쌤에게 보여 주고 사탕 간식을 받으세요.':first>=PASS?'통과했어요.':'90점부터 통과예요. 아래 단어를 보고 다시 도전하세요.'}</b></p>${first>=PASS&&!T?`<p>${Object.keys(S.done).length<16?'남은 단계를 모두 끝내면 다음 회차가 열려요.':no+1<DATA[hid].length?no+2+'회가 열렸어요.':'10회까지 모두 통과했어요.'}</p>`:''}`:''}<p>${m.length?(isEx?'다시 볼 단어':'처음에 틀린 단어'):'한 번에 모두 맞았어요.'}</p>`:''}${m.map(o=>`<div class="li"><span class="en">${o.w}</span><span>${o.ko}<br><span class="s">${esc(o.pat)}</span></span>${snd(o.w)}</div>`).join('')}${title==='영작'?`<p>${SHEET?'내가 쓴 문장도 선생님께 전달돼요.':'내가 쓴 문장은 첫 화면 아래에서 복사해 선생님께 보낼 수 있어요.'}</p>${mlist(q.filter(c=>c.t==='own').map(c=>c.o))}`:''}${/^[0-3]-/.test(rk0)&&open4(+rk0[0])?`<p style="margin-top:16px"><b>네 단계를 모두 끝냈어요.</b> 스피드 게임이 열렸어요.</p><button id="gg" class="gb">스피드 게임 하기</button>`:''}</div><button class="go" id="hm">단계 고르기</button>`);$('#hm').onclick=home;$('#mn').onclick=board;mbind();if($('#gg'))$('#gg').onclick=()=>game(+rk0[0])}
+function fin(){const rk0=rk,lg=end(first);if(rk){delete R[rk];keepR();LS.set('v20-rd-'+id,{...LS.get('v20-rd-'+id),[rk]:Date.now()})}sync({title:lg,r:first,q:quiz});const m=[...new Set(miss)];show(`<div class="top">${MAIN}<b>${esc(name)}</b></div><h1>${isEx?'시험 끝':title+' 연습 끝'}</h1><div class="card">${quiz?`<p class="w">${isEx?pt(first)+'점':first+' / '+quiz}</p>${isEx?`<p>${quiz}문제 중 ${first}개 맞았어요.</p><p><b>${first===quiz?'100점! 이 화면을 민지쌤에게 보여 주고 사탕 간식을 받으세요.':first>=PASS?'통과했어요.':'90점부터 통과예요. 아래 단어를 보고 다시 도전하세요.'}</b></p>${first>=PASS&&!T?`<p>${Object.keys(S.done).length<16?'남은 단계를 모두 끝내면 다음 회차가 열려요.':no+1<DATA[hid].length?no+2+'회가 열렸어요.':'10회까지 모두 통과했어요.'}</p>`:''}`:''}<p>${m.length?(isEx?'다시 볼 단어':'처음에 틀린 단어'):'한 번에 모두 맞았어요.'}</p>`:''}${m.map(o=>`<div class="li"><span class="en">${o.w}</span><span>${o.ko}<br><span class="s">${esc(o.pat)}</span></span>${snd(o.w)}</div>`).join('')}${title==='영작'?`<p>${SHEET?'내가 쓴 문장도 선생님께 전달돼요.':'내가 쓴 문장은 첫 화면 아래에서 복사해 선생님께 보낼 수 있어요.'}</p>${mlist(q.filter(c=>c.t==='own').map(c=>c.o))}`:''}${/^[0-3]-/.test(rk0)&&open4(+rk0[0])?`<p style="margin-top:16px"><b>네 단계를 모두 끝냈어요.</b> 스피드 게임이 열렸어요.</p><button id="gg" class="gb">스피드 게임 하기</button>`:''}</div><button class="go" id="hm">단계 고르기</button>`);$('#hm').onclick=home;$('#mn').onclick=board;mbind();if($('#gg'))$('#gg').onclick=()=>game(+rk0[0])}
 
 /* 스피드 게임: 묶음의 네 단계를 끝내면 열림, 자기 기록하고만 비교 */
 const open4=k=>T||[0,1,2,3].every(j=>S.done[k+'-'+j]);
@@ -353,17 +362,19 @@ const dh=t=>`<div class="top"><h2 style="margin:0">${t}</h2><button type="button
 const copy=async(t,b,ta)=>{try{await navigator.clipboard.writeText(t);b.textContent='복사했어요'}catch(e){ta.hidden=false;ta.value=t;ta.focus();ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}b.textContent=ok?'복사했어요':'아래 글을 길게 눌러 복사하세요'}};
 const b64=u=>{let x='';for(const c of u)x+=String.fromCharCode(c);return btoa(x).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')},un64=t=>Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const pipe=async(u,z)=>new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(z)).arrayBuffer());
-const mine0=()=>{const r={};DATA[hid].forEach((_,n)=>{const k=hid+'-r'+(n+1),s=LS.get('v20-'+k),d=LS.get('v20-r-'+k),g=LS.get('v20-g-'+k);if(s||d||g)r[n+1]={s,r:d,g}});return r};
+const mine0=()=>{const r={};DATA[hid].forEach((_,n)=>{const k=hid+'-r'+(n+1),s=LS.get('v20-'+k),d=LS.get('v20-r-'+k),g=LS.get('v20-g-'+k);if(s||d||g)r[n+1]={s,r:d,g,rd:LS.get('v20-rd-'+k)}});return r};
 const pack=async()=>{const u=new TextEncoder().encode(JSON.stringify({h:hid,n:name,r:mine0()}));let k='J',o=u;if(window.CompressionStream&&window.DecompressionStream)try{o=await pipe(u,new CompressionStream('gzip'));k='Z'}catch(e){}const t=b64(o);return 'META'+k+'.'+t+'.'+HS(t)};
 const unpack=async t=>{const m=/META([JZ])\.([\w-]+)\.([a-z0-9]+)/.exec(t.replace(/\s+/g,''));if(!m||HS(m[2])!==m[3])return null;try{let u=un64(m[2]);if(m[1]==='Z')u=await pipe(u,new DecompressionStream('gzip'));const o=JSON.parse(new TextDecoder().decode(u));return DATA[o.h]&&find(String(o.n))?.[0]===o.h&&o.r&&typeof o.r==='object'?o:null}catch(e){return null}};
 const num=x=>Number.isFinite(x)&&x>=0;
-function merge(o){let c=0;DATA[o.h].forEach((ws,n)=>{const x=o.r[n+1];if(!x)return;const k=o.h+'-r'+(n+1),W1=ws.map(r=>r[0]),a=Object.assign({done:{},own:{},hard:{},ex:[]},LS.get('v20-'+k)),b=x.s||{};
+const merge=o=>DATA[o.h].forEach((_,n)=>{const x=o.r[n+1];if(x)mergeOne(o.h,n,x)});
+function mergeOne(h,n,x){const k=h+'-r'+(n+1),W1=DATA[h][n].map(r=>r[0]),a=Object.assign({done:{},own:{},hard:{},ex:[]},LS.get('v20-'+k)),b=x.s||{};
+  const late=(num(b.m)?b.m:0)>(a.m||0),D=LS.get('v20-rd-'+k)||{};for(const[z,v]of Object.entries(x.rd||{}))if(num(v))D[z]=Math.max(D[z]||0,v);LS.set('v20-rd-'+k,D);
   for(const[z,v]of Object.entries(b.done||{}))if(/^[0-3]-[0-3]$/.test(z)&&v&&num(v.t)&&num(v.r)&&num(v.q)&&(!a.done[z]||v.r>a.done[z].r))a.done[z]={t:v.t,r:v.r,q:v.q};
-  for(const w of W1){if(typeof b.own?.[w]==='string'&&!a.own[w])a.own[w]=b.own[w].slice(0,1000);if(num(b.hard?.[w])&&b.hard[w])a.hard[w]=Math.max(a.hard[w]||0,b.hard[w])}
+  for(const w of W1){if(typeof b.own?.[w]==='string'&&(late||!a.own[w]))a.own[w]=b.own[w].slice(0,1000);if(late){if(num(b.hard?.[w])&&b.hard[w])a.hard[w]=b.hard[w];else delete a.hard[w]}}if(late)a.m=b.m;
   for(const e of Array.isArray(b.ex)?b.ex:[])if(Array.isArray(e)&&typeof e[0]==='string'&&num(e[1])&&e[1]<=20&&num(e[2])&&!a.ex.some(y=>y[2]===e[2]))a.ex.push([e[0].slice(0,30),e[1],e[2]]);a.ex.sort((p,q)=>p[2]-q[2]);
-  LS.set('v20-'+k,a);c++;
-  const r=LS.get('v20-r-'+k)||{};for(const[z,v]of Object.entries(x.r||{}))if(!r[z]&&/^([0-3]-[0-3]|ex)$/.test(z)&&v&&num(v.i)&&num(v.f)&&num(v.z)&&Array.isArray(v.q)&&Array.isArray(v.m)&&v.m.every(y=>Number.isInteger(y)&&y>=0&&y<20))r[z]=v;LS.set('v20-r-'+k,r);
-  const g=LS.get('v20-g-'+k)||{};for(const[z,v]of Object.entries(x.g||{}))if(/^\d$/.test(z)&&num(v))g[z]=Math.max(g[z]||0,v);LS.set('v20-g-'+k,g)});return c}
+  LS.set('v20-'+k,a);
+  const r=LS.get('v20-r-'+k)||{};for(const[z,v]of Object.entries(x.r||{}))if((!r[z]||!r[z].i||(v?.i&&(v.t||0)>(r[z].t||0)))&&/^([0-3]-[0-3]|ex)$/.test(z)&&v&&num(v.i)&&num(v.f)&&num(v.z)&&Array.isArray(v.q)&&Array.isArray(v.m)&&v.m.every(y=>Number.isInteger(y)&&y>=0&&y<20))r[z]=v;for(const z in r)if((r[z].t||1)<=(D[z]||0))delete r[z];LS.set('v20-r-'+k,r);
+  const g=LS.get('v20-g-'+k)||{};for(const[z,v]of Object.entries(x.g||{}))if(/^\d$/.test(z)&&num(v))g[z]=Math.max(g[z]||0,v);LS.set('v20-g-'+k,g)}
 function move(){box(dh('기록 옮기기')+`<p>하던 기록을 코드로 복사해서 앱이나 다른 기기에 붙여 넣으면 이어서 할 수 있어요.</p><button class="go" id="cc">내 기록 코드 복사하기</button><textarea id="ct" rows="4" readonly hidden aria-label="기록 코드" style="margin-top:10px"></textarea><p class="s">복사한 뒤 옮길 곳에서 ‘하던 기록 불러오기’를 누르고 붙여 넣으세요.</p><button id="ci" style="width:100%">다른 곳의 기록 불러오기</button>`,(g,D)=>{const p=pack();p.then(t=>g('#cc').onclick=()=>copy(t,g('#cc'),g('#ct')));g('#ci').onclick=()=>{D.close();moveIn(hid)}})}
 function moveIn(only){box(dh('하던 기록 불러오기')+`<form id="mf"><label for="mc"><b>기록 코드</b></label><p class="s">하던 곳의 ‘내 숙제’ 맨 아래 ‘기록 옮기기’에서 복사한 코드를 붙여 넣으세요.</p><textarea id="mc" rows="4" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="META로 시작하는 코드"></textarea><p id="me" role="alert" class="bad"></p><button class="go">불러오기</button></form>`,(g,D)=>{g('#mf').onsubmit=async e=>{e.preventDefault();const o=await unpack(g('#mc').value);if(!o){g('#me').textContent='코드가 맞지 않아요. 처음부터 끝까지 모두 복사했는지 확인해 주세요.';return}
   if(only&&o.h!==only){g('#me').textContent='다른 학생의 기록이에요. 이름을 확인해 주세요.';return}
@@ -379,7 +390,7 @@ async function install(){if(BIP){const p=BIP;BIP=null;try{await p.prompt();retur
 const S0=()=>Object.values(mine0()).some(x=>Object.keys(x.s?.done||{}).length||Object.keys(x.r||{}).length);
 if(/^https:|^http:\/\/localhost/.test(location.href)&&window.top===window&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 /* 앱을 오래 켜 두었다가 다시 열면 새 내용으로 */
-let hidAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hidAt=Date.now();else if(hidAt&&Date.now()-hidAt>3*36e5&&navigator.onLine&&!$('#quit')&&!$('dialog')&&!$('textarea:focus,input:focus')&&!document.body.classList.contains('gm')&&!app.classList.contains('gm'))location.reload()});
+let hidAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden){hidAt=Date.now();sync()}else if(!$('#quit')&&!$('dialog')&&Date.now()-hidAt<3*36e5)pull();else if(hidAt&&Date.now()-hidAt>3*36e5&&navigator.onLine&&!$('#quit')&&!$('dialog')&&!$('textarea:focus,input:focus')&&!document.body.classList.contains('gm')&&!app.classList.contains('gm'))location.reload()});
 const last=LS.get('v20-last'),ok0=last&&open(last);if(!ok0)login();flush();
 if(window.__TEST)window.__T={Q,make,exam,find,norm,diff,get W(){return W},get cur(){return cur},enter,openSet,board,home,game,card,draw,blank,TH,get R(){return R},DATA,get S(){return S},get n(){return[i,q.length]}};
 }
