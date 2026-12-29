@@ -381,7 +381,7 @@ function moveIn(only){box(dh('하던 기록 불러오기')+`<form id="mf"><label
   merge(o);D.close();open(o.n);box(dh('기록을 불러왔어요')+'<p>하던 곳부터 이어서 하세요.</p>')}})}
 let BIP=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();BIP=e});
 async function install(){if(BIP){const p=BIP;BIP=null;try{await p.prompt();return}catch(e){}}
- const url=location.origin+location.pathname,has=!T&&hid&&S0(),A=[];
+ const url=location.origin+location.pathname,has=!SHEET&&!T&&hid&&S0(),A=[];
  if(INAPP){A.push(IOS?`먼저 사파리로 열어 주세요.${/KAKAOTALK/i.test(UA)?`<a class="go" href="kakaotalk://web/openExternal?url=${encodeURIComponent(url)}">사파리로 열기</a>`:''}`:`먼저 크롬으로 열어 주세요.<a class="go" href="intent://${url.replace(/^https?:\/\//,'')}#Intent;scheme=https;package=com.android.chrome;end">크롬으로 열기</a>`,'열린 화면에서 ‘홈 화면에 앱으로 두기’를 다시 누르세요.')}
  else if(IOS){if(OTHER)A.push('사파리로 이 주소를 열어 주세요.<button type="button" id="ua" style="width:100%">주소 복사하기</button>');if(has)A.push('하던 기록이 있어요. 코드를 먼저 복사하세요.<button type="button" id="rk" style="width:100%">내 기록 코드 복사하기</button>');A.push('사파리의 <b>공유 버튼</b>(네모에서 화살표가 위로 나온 모양)을 누르세요. 안 보이면 <b>⋯</b> 안에 있어요.','<b>홈 화면에 추가</b>를 누르고, 오른쪽 위 <b>추가</b>를 누르세요.');if(has)A.push('홈 화면의 메타보카를 열고 <b>하던 기록 불러오기</b>에 붙여 넣으세요.')}
  else if(/Android/i.test(UA))A.push('브라우저의 <b>메뉴 버튼</b>(⋮ 또는 ≡)을 누르세요.','<b>홈 화면에 추가</b>나 <b>앱 설치</b>를 누르세요.');
